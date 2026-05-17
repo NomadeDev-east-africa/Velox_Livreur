@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./gradlew.bat help *)",
+      "WebSearch",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:blog.jetbrains.com)",
+      "Bash(.\\\\gradlew.bat compileDebugKotlin --no-daemon)",
+      "Bash(cmd.exe /c \"gradlew.bat compileDebugKotlin --no-daemon 2>&1\")",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\PC\\\\StudioProjects\\\\Velox_Livreur\" -Recurse -Directory)",
+      "Bash(Select-Object -ExpandProperty FullName)",
+      "PowerShell(head *)",
+      "PowerShell(Get-ChildItem *)",
+      "mcp__firebase__firestore_list_documents",
+      "mcp__android-skills__search_skills",
+      "mcp__android-skills__list_skills",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\PC\\\\StudioProjects\\\\Velox_Livreur\" -Recurse -Force)",
+      "Bash(Select-Object -First 50)",
+      "Bash(Format-List FullName)",
+      "Bash(./gradlew :app:compileDebugKotlin)",
+      "Bash(./gradlew :app:processDebugGoogleServices)",
+      "Bash(./gradlew clean *)",
+      "Bash(./gradlew :app:dependencies --configuration debugRuntimeClasspath)",
+      "Bash(./gradlew :app:compileDebugKotlin --stacktrace)"
+    ]
+  }
+}
