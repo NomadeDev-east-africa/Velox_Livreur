@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.example.velox_livreur.MainActivity
 import com.example.velox_livreur.R
@@ -48,6 +49,8 @@ class NotificationHelper @Inject constructor(
             ).apply {
                 description = "Notifications de nouvelles commandes"
                 enableVibration(true)
+                enableLights(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
         )
     }
@@ -63,15 +66,28 @@ class NotificationHelper @Inject constructor(
             .build()
 
     fun showNewOrderNotification(title: String, body: String) {
+        wakeScreen()
         val notification = NotificationCompat.Builder(context, CHANNEL_ORDERS)
             .setContentTitle(title)
             .setContentText(body)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openOrdersIntent())
+            .setFullScreenIntent(openOrdersIntent(), false)
             .build()
         manager.notify(NOTIF_ID_NEW_ORDER, notification)
+    }
+
+    private fun wakeScreen() {
+        val pm = context.getSystemService(PowerManager::class.java)
+        @Suppress("DEPRECATION")
+        val wl = pm.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "velox:new_order_wake",
+        )
+        wl.acquire(5_000L)
     }
 
     private fun mainActivityIntent(): PendingIntent =

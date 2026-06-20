@@ -21,7 +21,11 @@
       "Bash(./gradlew :app:processDebugGoogleServices)",
       "Bash(./gradlew clean *)",
       "Bash(./gradlew :app:dependencies --configuration debugRuntimeClasspath)",
-      "Bash(./gradlew :app:compileDebugKotlin --stacktrace)"
+      "Bash(./gradlew :app:compileDebugKotlin --stacktrace)",
+      "Bash(gh pr *)",
+      "PowerShell(git rm *)",
+      "Bash(./gradlew assembleDebug --no-daemon)",
+      "mcp__kotzilla__list_apps"
     ]
   }
 }

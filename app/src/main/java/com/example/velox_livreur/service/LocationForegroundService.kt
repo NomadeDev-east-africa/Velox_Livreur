@@ -2,6 +2,8 @@ package com.example.velox_livreur.service
 
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import com.example.velox_livreur.core.utils.AppConfig
@@ -38,10 +40,18 @@ class LocationForegroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(
-            NotificationHelper.NOTIF_ID_LOCATION,
-            notificationHelper.buildLocationNotification(),
-        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NotificationHelper.NOTIF_ID_LOCATION,
+                notificationHelper.buildLocationNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+            )
+        } else {
+            startForeground(
+                NotificationHelper.NOTIF_ID_LOCATION,
+                notificationHelper.buildLocationNotification(),
+            )
+        }
         startTracking()
         return START_STICKY
     }

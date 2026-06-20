@@ -1,5 +1,6 @@
 package com.example.velox_livreur.data.remote
 
+import android.util.Log
 import com.example.velox_livreur.core.utils.AppConfig
 import com.example.velox_livreur.core.utils.FirebaseCollections
 import com.example.velox_livreur.core.utils.FirebaseFields
@@ -33,7 +34,7 @@ class LivreurRepositoryImpl @Inject constructor(
         val listener = collection().document(uid)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
-                    close(error)
+                    Log.e("LivreurRepo", "observeLivreur($uid) error", error)
                     return@addSnapshotListener
                 }
                 trySend(snap?.let { Livreur.fromDocument(it) })

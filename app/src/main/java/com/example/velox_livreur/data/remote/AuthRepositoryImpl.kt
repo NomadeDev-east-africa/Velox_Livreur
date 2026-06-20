@@ -60,7 +60,7 @@ class AuthRepositoryImpl @Inject constructor(
                 mapOf(
                     FirebaseFields.IS_ONLINE to false,
                     FirebaseFields.IS_AVAILABLE to false,
-                    FirebaseFields.FCM_TOKEN to "",
+                    FirebaseFields.FCM_TOKEN to com.google.firebase.firestore.FieldValue.delete(),
                     FirebaseFields.UPDATED_AT to com.google.firebase.firestore.FieldValue.serverTimestamp(),
                 )
             ).await()

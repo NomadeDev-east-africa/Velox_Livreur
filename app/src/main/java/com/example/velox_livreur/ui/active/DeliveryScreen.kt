@@ -267,15 +267,10 @@ private fun DeliveryMap(
     val driverIcon = remember(context) { createDriverMarker(context) }
     val clientIcon = remember(context) { createClientMarker(context) }
 
-    val restaurantLat = order.restaurantLocation?.latitude ?: 11.5903
-    val restaurantLng = order.restaurantLocation?.longitude ?: 43.1425
-    val deliveryLat = order.deliveryLocation.latitude
-    val deliveryLng = order.deliveryLocation.longitude
+    // Toujours la destination finale du client, quelle que soit la phase
+    val destLat = order.deliveryLocation.latitude
+    val destLng = order.deliveryLocation.longitude
 
-    val focusLat = if (phase == DeliveryPhase.GOING_TO_RESTAURANT) restaurantLat else deliveryLat
-    val focusLng = if (phase == DeliveryPhase.GOING_TO_RESTAURANT) restaurantLng else deliveryLng
-
-    // Garde la dernière version rendue pour éviter un rebuild complet à chaque recomposition
     val lastRenderedPhase = remember { mutableStateOf<DeliveryPhase?>(null) }
     val lastDriverLat = remember { mutableDoubleStateOf(Double.NaN) }
     val lastDriverLng = remember { mutableDoubleStateOf(Double.NaN) }
@@ -288,7 +283,7 @@ private fun DeliveryMap(
                 setTileSource(TileSourceFactory.MAPNIK)
                 setMultiTouchControls(true)
                 controller.setZoom(15.0)
-                controller.setCenter(GeoPoint(focusLat, focusLng))
+                controller.setCenter(GeoPoint(destLat, destLng))
             }
         },
         update = { mapView ->
@@ -298,60 +293,68 @@ private fun DeliveryMap(
             val locationChanged = lastDriverLat.doubleValue != newLat || lastDriverLng.doubleValue != newLng
             val routeChanged = lastRouteSize.intValue != routePoints.size
 
-            // Ne redessine que si quelque chose a vraiment changé
             if (!phaseChanged && !locationChanged && !routeChanged) return@AndroidView
 
             mapView.overlays.clear()
 
-            // Tracé de route
+            val destPoint = GeoPoint(destLat, destLng)
+            val driverPoint = driverLocation?.let { GeoPoint(it.latitude, it.longitude) }
+
+            // Route OSRM bleue si disponible, sinon ligne droite de secours
             if (routePoints.isNotEmpty()) {
-                val polyline = Polyline(mapView).apply {
+                mapView.overlays.add(Polyline(mapView).apply {
                     setPoints(routePoints.map { (lat, lng) -> GeoPoint(lat, lng) })
                     outlinePaint.color = android.graphics.Color.parseColor("#1976D2")
                     outlinePaint.strokeWidth = 10f
                     outlinePaint.isAntiAlias = true
                     outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
                     outlinePaint.strokeJoin = android.graphics.Paint.Join.ROUND
-                }
-                mapView.overlays.add(polyline)
+                })
+            } else if (driverPoint != null) {
+                // Ligne droite de secours (en attendant que OSRM réponde)
+                mapView.overlays.add(Polyline(mapView).apply {
+                    setPoints(listOf(driverPoint, destPoint))
+                    outlinePaint.color = android.graphics.Color.parseColor("#1976D2")
+                    outlinePaint.strokeWidth = 7f
+                    outlinePaint.isAntiAlias = true
+                    outlinePaint.alpha = 160
+                })
             }
 
-            // Marqueur destination (restaurant ou client selon la phase)
-            when (phase) {
-                DeliveryPhase.GOING_TO_RESTAURANT -> {
-                    mapView.overlays.add(Marker(mapView).apply {
-                        position = GeoPoint(restaurantLat, restaurantLng)
-                        title = order.restaurantName
-                        snippet = order.restaurantAddress
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                    })
-                }
-                DeliveryPhase.DELIVERING -> {
-                    mapView.overlays.add(Marker(mapView).apply {
-                        position = GeoPoint(deliveryLat, deliveryLng)
-                        title = order.userName
-                        snippet = order.deliveryAddress
-                        icon = clientIcon
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    })
-                }
-                DeliveryPhase.COMPLETED -> {}
-            }
+            // Pin client (destination de livraison — toujours affiché)
+            mapView.overlays.add(Marker(mapView).apply {
+                position = destPoint
+                title = order.userName
+                snippet = order.deliveryAddress
+                icon = clientIcon
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            })
 
-            // Marqueur livreur (pin vert)
-            driverLocation?.let { loc ->
+            // Pin livreur (toujours vert)
+            if (driverPoint != null) {
                 mapView.overlays.add(Marker(mapView).apply {
-                    position = GeoPoint(loc.latitude, loc.longitude)
+                    position = driverPoint
                     title = "Votre position"
                     icon = driverIcon
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 })
             }
 
-            val center = driverLocation
-                ?.let { GeoPoint(it.latitude, it.longitude) }
-                ?: GeoPoint(focusLat, focusLng)
-            mapView.controller.setCenter(center)
+            // Cadrage : montre les 2 pins ensemble avec marge, sinon centre sur destination
+            if (driverPoint != null) {
+                mapView.post {
+                    runCatching {
+                        val bbox = org.osmdroid.util.BoundingBox.fromGeoPoints(
+                            arrayListOf(destPoint, driverPoint)
+                        )
+                        mapView.zoomToBoundingBox(bbox.increaseByScale(1.4f), false, 80)
+                    }
+                }
+            } else {
+                mapView.controller.setZoom(15.0)
+                mapView.controller.setCenter(destPoint)
+            }
+
             mapView.invalidate()
 
             lastRenderedPhase.value = phase

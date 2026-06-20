@@ -1,5 +1,6 @@
 package com.example.velox_livreur.data.remote
 
+import android.util.Log
 import com.example.velox_livreur.core.utils.AppConfig
 import com.example.velox_livreur.core.utils.DeliveryStatus
 import com.example.velox_livreur.core.utils.FirebaseCollections
@@ -40,11 +41,11 @@ class OrderRepositoryImpl @Inject constructor(
     override fun observeOrder(orderId: String): Flow<Order?> = callbackFlow {
         val listener = orders().document(orderId)
             .addSnapshotListener { snap, error ->
-                if (error != null) { close(error); return@addSnapshotListener }
-                val order = snap?.let { Order.fromDocument(it) }
-                trySend(order)
-                // Mettre à jour le cache Room
-                order?.let { trySend(it) }
+                if (error != null) {
+                    Log.e("OrderRepo", "observeOrder($orderId) error", error)
+                    return@addSnapshotListener
+                }
+                trySend(snap?.let { Order.fromDocument(it) })
             }
         awaitClose { listener.remove() }
     }.distinctUntilChanged()
@@ -54,7 +55,10 @@ class OrderRepositoryImpl @Inject constructor(
             .whereEqualTo(FirebaseFields.DELIVERY_DRIVER_ID, driverId)
             .whereEqualTo(FirebaseFields.STATUS, OrderStatus.DELIVERING)
             .addSnapshotListener { snap, error ->
-                if (error != null) { close(error); return@addSnapshotListener }
+                if (error != null) {
+                    Log.e("OrderRepo", "observeActiveOrder($driverId) error", error)
+                    return@addSnapshotListener
+                }
                 val order = snap?.documents?.firstOrNull()?.let { Order.fromDocument(it) }
                 trySend(order)
             }
@@ -68,7 +72,10 @@ class OrderRepositoryImpl @Inject constructor(
             .orderBy(FirebaseFields.CREATED_AT, com.google.firebase.firestore.Query.Direction.DESCENDING)
             .limit(AppConfig.HISTORY_LIMIT.toLong())
             .addSnapshotListener { snap, error ->
-                if (error != null) { close(error); return@addSnapshotListener }
+                if (error != null) {
+                    Log.e("OrderRepo", "observeOrderHistory($driverId) error", error)
+                    return@addSnapshotListener
+                }
                 val orders = snap?.documents?.mapNotNull { Order.fromDocument(it) } ?: emptyList()
                 trySend(orders)
             }
@@ -136,27 +143,29 @@ class OrderRepositoryImpl @Inject constructor(
         livreurId: String,
         photoUrl: String?,
     ): Boolean = withRetry {
-        val batch = firestore.batch()
+        firestore.runTransaction { transaction ->
+            val orderRef = orders().document(orderId)
+            val currentStatus = transaction.get(orderRef).getString(FirebaseFields.STATUS)
+            if (currentStatus != OrderStatus.DELIVERING) return@runTransaction false
 
-        val orderUpdate = mutableMapOf<String, Any>(
-            FirebaseFields.STATUS to OrderStatus.COMPLETED,
-            FirebaseFields.DELIVERY_STATUS to DeliveryStatus.DELIVERED,
-            FirebaseFields.DELIVERED_AT to FieldValue.serverTimestamp(),
-            FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
-        )
-        photoUrl?.let { orderUpdate[FirebaseFields.DELIVERY_PHOTO_URL] = it }
+            val orderUpdate = mutableMapOf<String, Any>(
+                FirebaseFields.STATUS to OrderStatus.COMPLETED,
+                FirebaseFields.DELIVERY_STATUS to DeliveryStatus.DELIVERED,
+                FirebaseFields.DELIVERED_AT to FieldValue.serverTimestamp(),
+                FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
+            )
+            photoUrl?.let { orderUpdate[FirebaseFields.DELIVERY_PHOTO_URL] = it }
 
-        batch.update(orders().document(orderId), orderUpdate)
-        batch.update(livreurs().document(livreurId), mapOf(
-            FirebaseFields.IS_AVAILABLE to true,
-            FirebaseFields.CURRENT_ORDER_ID to null,
-            FirebaseFields.TOTAL_DELIVERIES to FieldValue.increment(1),
-            FirebaseFields.TOTAL_EARNINGS to FieldValue.increment(AppConfig.BASE_EARNINGS_PER_DELIVERY),
-            FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
-        ))
-
-        batch.commit().await()
-        true
+            transaction.update(orderRef, orderUpdate)
+            transaction.update(livreurs().document(livreurId), mapOf(
+                FirebaseFields.IS_AVAILABLE to true,
+                FirebaseFields.CURRENT_ORDER_ID to null,
+                FirebaseFields.TOTAL_DELIVERIES to FieldValue.increment(1),
+                FirebaseFields.TOTAL_EARNINGS to FieldValue.increment(AppConfig.BASE_EARNINGS_PER_DELIVERY),
+                FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
+            ))
+            true
+        }.await()
     }
 
     override suspend fun cancelDelivery(
@@ -164,25 +173,31 @@ class OrderRepositoryImpl @Inject constructor(
         livreurId: String,
         reason: String,
     ): Boolean = withRetry {
-        val batch = firestore.batch()
+        firestore.runTransaction { transaction ->
+            val orderRef = orders().document(orderId)
+            val snap = transaction.get(orderRef)
+            val currentStatus = snap.getString(FirebaseFields.STATUS)
+            val currentDriverId = snap.getString(FirebaseFields.DELIVERY_DRIVER_ID)
+            if (currentStatus != OrderStatus.DELIVERING || currentDriverId != livreurId) {
+                return@runTransaction false
+            }
 
-        batch.update(orders().document(orderId), mapOf(
-            FirebaseFields.STATUS to OrderStatus.READY,
-            FirebaseFields.DELIVERY_DRIVER_ID to null,
-            FirebaseFields.DELIVERY_DRIVER_NAME to null,
-            FirebaseFields.CANCELLATION_REASON to reason,
-            FirebaseFields.CANCELLED_BY to livreurId,
-            FirebaseFields.CANCELLED_AT to FieldValue.serverTimestamp(),
-            FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
-        ))
+            transaction.update(orderRef, mapOf(
+                FirebaseFields.STATUS to OrderStatus.READY,
+                FirebaseFields.DELIVERY_DRIVER_ID to FieldValue.delete(),
+                FirebaseFields.DELIVERY_DRIVER_NAME to FieldValue.delete(),
+                FirebaseFields.CANCELLATION_REASON to reason,
+                FirebaseFields.CANCELLED_BY to livreurId,
+                FirebaseFields.CANCELLED_AT to FieldValue.serverTimestamp(),
+                FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
+            ))
 
-        batch.update(livreurs().document(livreurId), mapOf(
-            FirebaseFields.IS_AVAILABLE to true,
-            FirebaseFields.CURRENT_ORDER_ID to null,
-            FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
-        ))
-
-        batch.commit().await()
-        true
+            transaction.update(livreurs().document(livreurId), mapOf(
+                FirebaseFields.IS_AVAILABLE to true,
+                FirebaseFields.CURRENT_ORDER_ID to null,
+                FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
+            ))
+            true
+        }.await()
     }
 }

@@ -197,7 +197,16 @@ class DeliveryViewModel @Inject constructor(
             var photoUrl: String? = null
             if (photoFile != null) {
                 _uiState.value = _uiState.value.copy(isUploadingPhoto = true)
-                photoUrl = storageRepository.uploadDeliveryPhoto(orderId, photoFile)
+                photoUrl = runCatching { storageRepository.uploadDeliveryPhoto(orderId, photoFile) }
+                    .onFailure { e ->
+                        FirebaseCrashlytics.getInstance().recordException(e)
+                        _uiState.value = _uiState.value.copy(
+                            isUpdating = false,
+                            isUploadingPhoto = false,
+                            error = e.message ?: "Erreur lors de l'upload photo",
+                        )
+                        return@launch
+                    }.getOrNull()
                 _uiState.value = _uiState.value.copy(isUploadingPhoto = false)
             }
 
@@ -205,6 +214,8 @@ class DeliveryViewModel @Inject constructor(
                 orderRepository.completeDelivery(orderId, uid, photoUrl)
             }.onFailure { e ->
                 FirebaseCrashlytics.getInstance().recordException(e)
+                // Nettoyer la photo uploadée si la transaction Firestore a échoué
+                photoUrl?.let { runCatching { storageRepository.deletePhoto(it) } }
                 _uiState.value = _uiState.value.copy(
                     isUpdating = false,
                     error = e.message ?: "Erreur lors de la finalisation",

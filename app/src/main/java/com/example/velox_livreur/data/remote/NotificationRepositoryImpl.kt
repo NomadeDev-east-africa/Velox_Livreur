@@ -1,5 +1,6 @@
 package com.example.velox_livreur.data.remote
 
+import android.util.Log
 import com.example.velox_livreur.core.utils.AppConfig
 import com.example.velox_livreur.core.utils.FirebaseCollections
 import com.example.velox_livreur.core.utils.FirebaseFields
@@ -28,12 +29,15 @@ class NotificationRepositoryImpl @Inject constructor(
             val listener = collection()
                 .whereEqualTo(FirebaseFields.USER_ID, livreurId)
                 .whereEqualTo(FirebaseFields.ACCEPTED, false)
+                .whereEqualTo(FirebaseFields.REJECTED, false)
                 .limit(AppConfig.NOTIFICATION_LIMIT.toLong())
                 .addSnapshotListener { snap, error ->
-                    if (error != null) { close(error); return@addSnapshotListener }
+                    if (error != null) {
+                        Log.e("NotificationRepo", "observeAvailableNotifications error", error)
+                        return@addSnapshotListener
+                    }
                     val list = snap?.documents
                         ?.mapNotNull { LivreurNotification.fromDocument(it) }
-                        ?.filter { !it.rejected }
                         ?.sortedByDescending { it.createdAt }
                         ?.distinctBy { it.orderId }
                         ?: emptyList()

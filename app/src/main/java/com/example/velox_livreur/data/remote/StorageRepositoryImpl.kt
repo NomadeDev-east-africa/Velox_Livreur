@@ -33,4 +33,10 @@ class StorageRepositoryImpl @Inject constructor(
         ref.putFile(android.net.Uri.fromFile(file), metadata).await()
         ref.downloadUrl.await().toString()
     }.getOrNull()
+
+    override suspend fun deletePhoto(downloadUrl: String) {
+        runCatching {
+            storage.getReferenceFromUrl(downloadUrl).delete().await()
+        }
+    }
 }

@@ -76,12 +76,23 @@ class NotificationViewModel @Inject constructor(
                 return@launch
             }
 
-            when (val result = orderRepository.acceptOrder(
-                orderId = notification.orderId,
-                livreurId = uid,
-                livreurName = livreur.name,
-                notificationId = notification.id,
-            )) {
+            val result = runCatching {
+                orderRepository.acceptOrder(
+                    orderId = notification.orderId,
+                    livreurId = uid,
+                    livreurName = livreur.name,
+                    notificationId = notification.id,
+                )
+            }.getOrElse { e ->
+                FirebaseCrashlytics.getInstance().recordException(e)
+                _uiState.value = _uiState.value.copy(
+                    acceptState = AcceptOrderState.ERROR,
+                    error = e.message ?: "Erreur lors de l'acceptation",
+                )
+                return@launch
+            }
+
+            when (result) {
                 is AcceptOrderResult.Success -> {
                     _uiState.value = _uiState.value.copy(
                         acceptState = AcceptOrderState.SUCCESS,

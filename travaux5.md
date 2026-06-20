@@ -210,3 +210,95 @@ BUILD SUCCESSFUL in 2m 17s
 | Configurer Firebase Storage Rules | 🟠 Sécurité |
 | Déployer Cloud Functions (notifications push) | 🟡 Fonctionnel |
 | Uploader `app-release.aab` sur Play Store | Play Store |
+
+---
+
+# Travaux 7 — 2026-05-17
+
+## Contexte
+
+Analyse du log Android (émulateur/appareil Samsung). Objectifs : allumer l'écran sur réception FCM + corrections des erreurs identifiées dans le log.
+
+---
+
+## 1. Wake screen sur notification FCM
+
+### `AndroidManifest.xml`
+- Ajout de `<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />` (obligatoire Android 14+)
+
+### `NotificationHelper.kt`
+
+**Canal `CHANNEL_ORDERS` :** ajout de `enableLights(true)` et `lockscreenVisibility = Notification.VISIBILITY_PUBLIC` — la notification apparaît sur l'écran de verrouillage.
+
+**Nouvelle méthode `wakeScreen()` :**
+```kotlin
+private fun wakeScreen() {
+    val pm = context.getSystemService(PowerManager::class.java)
+    @Suppress("DEPRECATION")
+    val wl = pm.newWakeLock(
+        PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+        "velox:new_order_wake",
+    )
+    wl.acquire(5_000L)
+}
+```
+`ACQUIRE_CAUSES_WAKEUP` est le flag qui allume physiquement l'écran depuis la veille. Auto-libéré après 5 secondes.
+
+**`showNewOrderNotification()` :** appel `wakeScreen()` + ajout `setVisibility(VISIBILITY_PUBLIC)` + `setFullScreenIntent(openOrdersIntent(), false)` — heads-up visible sur le lock screen.
+
+**Import ajouté :** `android.os.PowerManager`
+
+### `MainActivity.kt`
+
+Ajout dans `onCreate()` — permet à l'app de s'ouvrir directement depuis l'écran verrouillé sans déverrouiller :
+```kotlin
+if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+    setShowWhenLocked(true)
+    setTurnScreenOn(true)
+} else {
+    @Suppress("DEPRECATION")
+    window.addFlags(
+        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+    )
+}
+```
+**Imports ajoutés :** `android.os.Build`, `android.view.WindowManager`
+
+---
+
+## 2. Config OSM déplacée sur thread IO — `VeloxApp.kt`
+
+La configuration OSMDroid (lecture/écriture de fichier cache) s'exécutait sur le main thread au démarrage, contribuant aux frames sautées (Davey 2416ms / 2673ms au log).
+
+```kotlin
+CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+    Configuration.getInstance().apply {
+        userAgentValue = "VeloxLivreur/1.0 (${packageName})"
+        osmdroidTileCache = File(cacheDir, "osmdroid")
+    }
+}
+```
+Imports ajoutés : `kotlinx.coroutines.CoroutineScope`, `kotlinx.coroutines.Dispatchers`, `kotlinx.coroutines.SupervisorJob`, `kotlinx.coroutines.launch`
+
+---
+
+## 3. Analyse des erreurs log non corrigibles en code
+
+| Erreur | Cause | Action requise |
+|--------|-------|----------------|
+| SecurityException SHA-256 `e6c64b9d...` | Empreinte debug absente de Firebase Console | Ajouter dans Firebase Console → Project Settings → ton app → "Add fingerprint" |
+| Unknown calling package `com.google.android.gms` | Conséquence directe du SHA manquant | Résolu automatiquement après l'ajout du SHA |
+| ProviderInstaller dynamite not found | GMS indisponible sur l'appareil/émulateur | Normal sans GMS ; OK sur vrai appareil Google |
+| OpenGL wide gamut / libmagtsync.so | Spécifique Samsung | Rien à faire |
+| Autofill non configuré | Paramètre utilisateur | Rien à faire côté app |
+
+---
+
+## Build final
+
+```
+./gradlew assembleDebug
+BUILD SUCCESSFUL in 11m 43s
+44 actionable tasks: 39 executed, 5 up-to-date
+```
