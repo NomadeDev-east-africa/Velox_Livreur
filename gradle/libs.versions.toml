@@ -21,7 +21,7 @@ firebaseBom = "33.7.0"
 googleServices = "4.4.2"
 crashlyticsPlugin = "3.0.2"
 coil = "3.1.0"
-osmdroid = "6.1.20"
+maplibre = "11.8.0"
 splashscreen = "1.0.1"
 playServicesLocation = "21.3.0"
 serialization = "1.8.0"
@@ -93,8 +93,8 @@ coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp"
 # SplashScreen
 core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "splashscreen" }
 
-# Maps
-osmdroid-android = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
+# Maps (MapLibre — même carte que l'app client Velox)
+maplibre = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibre" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 
 # Serialization

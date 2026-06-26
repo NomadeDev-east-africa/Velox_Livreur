@@ -22,8 +22,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.AlertDialog
@@ -33,7 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -50,8 +52,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,12 +70,8 @@ import com.example.velox_livreur.ui.theme.ColorError
 import com.example.velox_livreur.ui.theme.ColorSuccess
 import com.example.velox_livreur.ui.theme.OrangeNomade
 import com.example.velox_livreur.ui.theme.TextSecondary
-import androidx.compose.ui.viewinterop.AndroidView
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polyline
+import com.example.velox_livreur.ui.map.LatLng
+import com.example.velox_livreur.ui.map.VeloxMap
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,6 +143,12 @@ fun DeliveryScreen(
 
         val order = uiState.order ?: return@Scaffold
 
+        // Mode navigation suivi (livreur → client). Réinitialisé hors phase de livraison.
+        var isNavigating by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(uiState.phase) {
+            if (uiState.phase != DeliveryPhase.DELIVERING) isNavigating = false
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -166,9 +168,11 @@ fun DeliveryScreen(
                 phase = uiState.phase,
                 driverLocation = uiState.driverLocation,
                 routePoints = uiState.routePoints,
+                navigating = isNavigating,
+                onToggleNavigation = { isNavigating = !isNavigating },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp),
+                    .height(if (isNavigating) 360.dp else 220.dp),
             )
 
             Column(
@@ -261,108 +265,53 @@ private fun DeliveryMap(
     phase: DeliveryPhase,
     driverLocation: android.location.Location?,
     routePoints: List<Pair<Double, Double>>,
+    navigating: Boolean,
+    onToggleNavigation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val driverIcon = remember(context) { createDriverMarker(context) }
-    val clientIcon = remember(context) { createClientMarker(context) }
+    // Destination selon la phase : restaurant tant qu'on va le chercher, puis client.
+    val dest = when (phase) {
+        DeliveryPhase.GOING_TO_RESTAURANT -> order.restaurantLocation ?: order.deliveryLocation
+        else -> order.deliveryLocation
+    }
+    val destLatLng = LatLng(dest.latitude, dest.longitude)
+    val driverLatLng = driverLocation?.let { LatLng(it.latitude, it.longitude) }
+    val driverBearing = driverLocation?.takeIf { it.hasBearing() }?.bearing
+    val routePolyline = remember(routePoints) {
+        routePoints.map { (lat, lng) -> LatLng(lat, lng) }
+    }
 
-    // Toujours la destination finale du client, quelle que soit la phase
-    val destLat = order.deliveryLocation.latitude
-    val destLng = order.deliveryLocation.longitude
+    Box(modifier) {
+        VeloxMap(
+            center = driverLatLng ?: destLatLng,
+            routeStart = driverLatLng,
+            routeEnd = destLatLng,
+            routePolyline = routePolyline,
+            navigating = navigating,
+            bearing = driverBearing,
+            zoom = 15.0,
+            modifier = Modifier.fillMaxSize(),
+        )
 
-    val lastRenderedPhase = remember { mutableStateOf<DeliveryPhase?>(null) }
-    val lastDriverLat = remember { mutableDoubleStateOf(Double.NaN) }
-    val lastDriverLng = remember { mutableDoubleStateOf(Double.NaN) }
-    val lastRouteSize = remember { mutableIntStateOf(-1) }
-
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            MapView(ctx).apply {
-                setTileSource(TileSourceFactory.MAPNIK)
-                setMultiTouchControls(true)
-                controller.setZoom(15.0)
-                controller.setCenter(GeoPoint(destLat, destLng))
+        // Bouton navigation : visible uniquement en phase de livraison (livreur → client).
+        if (phase == DeliveryPhase.DELIVERING) {
+            ExtendedFloatingActionButton(
+                onClick = onToggleNavigation,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp),
+                containerColor = if (navigating) ColorError else BleuNomade,
+                contentColor = Color.White,
+            ) {
+                Icon(
+                    if (navigating) Icons.Default.Close else Icons.Default.Navigation,
+                    contentDescription = null,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(if (navigating) "Arrêter" else "Naviguer", fontWeight = FontWeight.SemiBold)
             }
-        },
-        update = { mapView ->
-            val newLat = driverLocation?.latitude ?: Double.NaN
-            val newLng = driverLocation?.longitude ?: Double.NaN
-            val phaseChanged = lastRenderedPhase.value != phase
-            val locationChanged = lastDriverLat.doubleValue != newLat || lastDriverLng.doubleValue != newLng
-            val routeChanged = lastRouteSize.intValue != routePoints.size
-
-            if (!phaseChanged && !locationChanged && !routeChanged) return@AndroidView
-
-            mapView.overlays.clear()
-
-            val destPoint = GeoPoint(destLat, destLng)
-            val driverPoint = driverLocation?.let { GeoPoint(it.latitude, it.longitude) }
-
-            // Route OSRM bleue si disponible, sinon ligne droite de secours
-            if (routePoints.isNotEmpty()) {
-                mapView.overlays.add(Polyline(mapView).apply {
-                    setPoints(routePoints.map { (lat, lng) -> GeoPoint(lat, lng) })
-                    outlinePaint.color = android.graphics.Color.parseColor("#1976D2")
-                    outlinePaint.strokeWidth = 10f
-                    outlinePaint.isAntiAlias = true
-                    outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
-                    outlinePaint.strokeJoin = android.graphics.Paint.Join.ROUND
-                })
-            } else if (driverPoint != null) {
-                // Ligne droite de secours (en attendant que OSRM réponde)
-                mapView.overlays.add(Polyline(mapView).apply {
-                    setPoints(listOf(driverPoint, destPoint))
-                    outlinePaint.color = android.graphics.Color.parseColor("#1976D2")
-                    outlinePaint.strokeWidth = 7f
-                    outlinePaint.isAntiAlias = true
-                    outlinePaint.alpha = 160
-                })
-            }
-
-            // Pin client (destination de livraison — toujours affiché)
-            mapView.overlays.add(Marker(mapView).apply {
-                position = destPoint
-                title = order.userName
-                snippet = order.deliveryAddress
-                icon = clientIcon
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            })
-
-            // Pin livreur (toujours vert)
-            if (driverPoint != null) {
-                mapView.overlays.add(Marker(mapView).apply {
-                    position = driverPoint
-                    title = "Votre position"
-                    icon = driverIcon
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                })
-            }
-
-            // Cadrage : montre les 2 pins ensemble avec marge, sinon centre sur destination
-            if (driverPoint != null) {
-                mapView.post {
-                    runCatching {
-                        val bbox = org.osmdroid.util.BoundingBox.fromGeoPoints(
-                            arrayListOf(destPoint, driverPoint)
-                        )
-                        mapView.zoomToBoundingBox(bbox.increaseByScale(1.4f), false, 80)
-                    }
-                }
-            } else {
-                mapView.controller.setZoom(15.0)
-                mapView.controller.setCenter(destPoint)
-            }
-
-            mapView.invalidate()
-
-            lastRenderedPhase.value = phase
-            lastDriverLat.doubleValue = newLat
-            lastDriverLng.doubleValue = newLng
-            lastRouteSize.intValue = routePoints.size
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -543,69 +492,6 @@ private fun OrderSummaryCard(order: Order) {
             }
         }
     }
-}
-
-private fun createDriverMarker(context: android.content.Context): android.graphics.drawable.BitmapDrawable {
-    val dp = context.resources.displayMetrics.density
-    val size = (48 * dp).toInt()
-    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-    val c = android.graphics.Canvas(bmp)
-    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-
-    // Cercle vert neon (couleur livreur)
-    p.color = android.graphics.Color.parseColor("#39FF14")
-    p.style = android.graphics.Paint.Style.FILL
-    c.drawCircle(size / 2f, size / 2f, size / 2f, p)
-
-    // Bordure sombre
-    p.color = android.graphics.Color.parseColor("#0A0A0A")
-    p.style = android.graphics.Paint.Style.STROKE
-    p.strokeWidth = 3f * dp
-    c.drawCircle(size / 2f, size / 2f, size / 2f - p.strokeWidth / 2, p)
-
-    // Petit cercle blanc au centre (point GPS)
-    p.style = android.graphics.Paint.Style.FILL
-    p.color = android.graphics.Color.WHITE
-    c.drawCircle(size / 2f, size / 2f, size / 5.5f, p)
-
-    // Petit cercle vert au centre
-    p.color = android.graphics.Color.parseColor("#39FF14")
-    c.drawCircle(size / 2f, size / 2f, size / 10f, p)
-
-    return android.graphics.drawable.BitmapDrawable(context.resources, bmp)
-}
-
-private fun createClientMarker(context: android.content.Context): android.graphics.drawable.BitmapDrawable {
-    val dp = context.resources.displayMetrics.density
-    val size = (48 * dp).toInt()
-    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-    val c = android.graphics.Canvas(bmp)
-    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-
-    // Cercle orange (couleur client)
-    p.color = android.graphics.Color.parseColor("#FF8C00")
-    p.style = android.graphics.Paint.Style.FILL
-    c.drawCircle(size / 2f, size / 2f, size / 2f, p)
-
-    // Bordure sombre
-    p.color = android.graphics.Color.parseColor("#0A0A0A")
-    p.style = android.graphics.Paint.Style.STROKE
-    p.strokeWidth = 3f * dp
-    c.drawCircle(size / 2f, size / 2f, size / 2f - p.strokeWidth / 2, p)
-
-    // Tête (cercle blanc)
-    p.style = android.graphics.Paint.Style.FILL
-    p.color = android.graphics.Color.WHITE
-    c.drawCircle(size / 2f, size * 0.33f, size * 0.14f, p)
-
-    // Corps (demi-ellipse blanche)
-    val oval = android.graphics.RectF(
-        size * 0.20f, size * 0.50f,
-        size * 0.80f, size * 0.90f,
-    )
-    c.drawArc(oval, 0f, -180f, false, p)
-
-    return android.graphics.drawable.BitmapDrawable(context.resources, bmp)
 }
 
 @Composable

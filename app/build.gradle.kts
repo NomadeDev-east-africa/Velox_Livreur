@@ -121,8 +121,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
-    // Maps (OpenStreetMap)
-    implementation(libs.osmdroid.android)
+    // Maps (MapLibre — même carte que l'app client Velox)
+    implementation(libs.maplibre)
     implementation(libs.play.services.location)
 
     // Serialization

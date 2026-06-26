@@ -25,7 +25,8 @@
       "Bash(gh pr *)",
       "PowerShell(git rm *)",
       "Bash(./gradlew assembleDebug --no-daemon)",
-      "mcp__kotzilla__list_apps"
+      "mcp__kotzilla__list_apps",
+      "PowerShell(.\\\\gradlew.bat :app:compileDebugKotlin --console=plain -q)"
     ]
   }
 }

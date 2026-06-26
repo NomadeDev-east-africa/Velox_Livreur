@@ -17,7 +17,6 @@ import com.example.velox_livreur.navigation.Routes
 import com.example.velox_livreur.navigation.VeloxNavGraph
 import com.example.velox_livreur.ui.theme.VeloxTheme
 import dagger.hilt.android.AndroidEntryPoint
-import org.osmdroid.config.Configuration
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -33,7 +32,6 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        Configuration.getInstance().userAgentValue = packageName
 
         // Permet à l'app d'apparaître sur l'écran de verrouillage et d'allumer l'écran
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
