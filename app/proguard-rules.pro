@@ -23,3 +23,25 @@
 # ── MapLibre (cartes) ────────────────────────────────────────
 -keep class org.maplibre.** { *; }
 -dontwarn org.maplibre.**
+
+# ── Firebase ─────────────────────────────────────────────────
+# R8 full mode (AGP 8+/9) supprime les ComponentRegistrar instanciés
+# par réflexion -> "FirebaseCrashlytics component is not present" au lancement.
+# On garde tous les registrars Firebase + Crashlytics.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+-keep class com.google.firebase.components.ComponentRegistrar
+-keep class com.google.firebase.crashlytics.** { *; }
+-dontwarn com.google.firebase.**
+
+# ── kotlinx.serialization ────────────────────────────────────
+# OrderItem est @Serializable et (dé)sérialisé via Json dans Room (OrderEntity).
+# On garde les serializers générés pour éviter un crash de désérialisation en release.
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**
+-keepclassmembers class com.example.velox_livreur.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.velox_livreur.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.example.velox_livreur.data.model.**$$serializer { *; }

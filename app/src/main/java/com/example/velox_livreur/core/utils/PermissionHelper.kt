@@ -20,10 +20,11 @@ object PermissionHelper {
             emptyArray()
         }
 
-    val cameraPermission = arrayOf(Manifest.permission.CAMERA)
-
+    // Pas de permission CAMERA : la prise de photo (profil) passe par
+    // ActivityResultContracts.TakePicture(), qui délègue à l'appli appareil-photo
+    // du système et ne nécessite donc aucune permission caméra côté app.
     val allRequired: Array<String>
-        get() = (locationPermissions + notificationPermission + cameraPermission)
+        get() = (locationPermissions + notificationPermission)
             .distinct()
             .toTypedArray()
 
@@ -38,9 +39,4 @@ object PermissionHelper {
             context, Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
     }
-
-    fun hasCameraPermission(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(
-            context, Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED
 }
