@@ -8,4 +8,5 @@ interface NotificationRepository {
     suspend fun markAsRead(notificationId: String)
     suspend fun markAsAccepted(notificationId: String)
     suspend fun rejectNotification(notificationId: String)
+    suspend fun deleteNotification(notificationId: String)
 }

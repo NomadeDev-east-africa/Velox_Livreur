@@ -302,3 +302,60 @@ Imports ajoutés : `kotlinx.coroutines.CoroutineScope`, `kotlinx.coroutines.Disp
 BUILD SUCCESSFUL in 11m 43s
 44 actionable tasks: 39 executed, 5 up-to-date
 ```
+
+---
+
+# Travaux 8 — 2026-07-06
+
+## Contexte
+
+Bug signalé : « une fois la notification de commande reçue (FCM), elle n'apparaît PAS dans *Commandes disponibles* → impossible d'accepter → le workflow s'arrête. » Investigation croisée app Velox Livreur ↔ backend `nomade_client/functions/index.js` ↔ règles Firestore.
+
+---
+
+## 1. Diagnostic — ce qui était SAIN (vérifié)
+
+- **Backend `index.js` (`sendOrderReadyNotifications`)** : crée bien le doc `livreurNotifications` avec `userId = livreurDoc.id`, `accepted: false`, `rejected: false`. Vérifié directement en Firestore : la notif la plus récente (order `V13Jqpg…`, userId `Tm6gPoGzFJYxMyIInD8DwgCDL923` = Kassim, online/available) contient tous les bons champs. **Pas la cause.**
+- **`userId == authUid`** : les docs `livreurs` sont indexés par auth uid (`signIn` lit `livreurs/{uid}`), donc `userId` de la notif = auth uid du livreur. **OK.**
+- **Règles Firestore `livreurNotifications`** : `allow read: isOwner(resource.data.userId) || restaurantOwnsOrder(...)`. Le livreur lisant ses propres notifs satisfait `isOwner`, qui **court-circuite** le `||` — le `get()` de `restaurantOwnsOrder` n'est jamais exécuté. La requête filtre `userId == authUid`, correspond structurellement à la règle. **Autorisé. Pas la cause.**
+- **Index** : requête à 3 filtres `==` uniquement → servie par les index single-field (zigzag merge), aucun index composite requis. **Pas la cause.**
+
+## 2. Cause racine — régression client (commit `5074c3a`)
+
+`data/remote/NotificationRepositoryImpl.kt` → `observeAvailableNotifications()` avait été modifié :
+- ajout d'un 3ᵉ filtre **serveur** `.whereEqualTo(REJECTED, false)`
+- suppression du filtre **client** `.filter { !it.rejected }`
+- gestion d'erreur passée de `close(error)` à `Log.e(...) + return` → **erreur avalée en silence**
+
+Conséquences (l'une OU l'autre suffit à tout casser sans aucun message) :
+1. Firestore **n'égalise jamais un champ absent** : un doc `livreurNotifications` sans champ `rejected` (anciennes notifs « Type 2 ») est exclu par `whereEqualTo("rejected", false)`. L'ancien filtre client traitait champ absent = `false` → la notif passait.
+2. Si la requête échoue pour toute autre raison (permission, exemption d'index sur booléen), l'erreur est loggée puis **avalée** → liste vide, `isLoading` bloqué, **aucun feedback**.
+
+## 3. Correctif appliqué
+
+**Fichier : `data/remote/NotificationRepositoryImpl.kt` (uniquement — AUCUNE modif des règles ni de `index.js`)**
+
+| Avant | Après |
+|---|---|
+| `.whereEqualTo(REJECTED, false)` (serveur) | supprimé |
+| `Log.e(...) + return` | `Log.e(...)` + **`close(error)`** (l'erreur remonte) |
+| — | `.filter { !it.rejected }` **rétabli côté client** |
+
+→ Une notif sans champ `rejected` réapparaît ; toute erreur de requête redevient visible au lieu d'une liste vide muette.
+
+**À faire :** rebuild + réinstaller l'app livreur (fix 100 % client). Pour trancher la cause exacte en prod : logcat tag `NotificationRepo`.
+
+---
+
+## 4. Suivi — même symptôme sur l'app CLIENT Flutter `velox_client` (iOS)
+
+L'app **client Kotlin** reçoit les notifs parfaitement. L'app **client Flutter** (iOS) non. Point important : l'envoi de test depuis la **console Firebase arrive** sur l'iPhone → **APNs / clé .p8 / device OK**. Donc ce n'est PAS l'infra push, c'est le **contrat token/Firestore** (même classe de bug que le livreur).
+
+Consignes données à l'agent Claude Code qui travaille sur `velox_client` (à vérifier DANS CET ORDRE, sans toucher à APNs/Xcode) :
+
+1. **Chemin du token** : l'app doit écrire dans **`users/{uid}.fcmToken`** exactement — c'est ce que lit le backend via `getClientFcmToken()` (`users/{userId}` en priorité, fallback query par `phone`). Stocké ailleurs → le backend n'a aucun token.
+2. **Token réellement en base** : comparer le `fcmToken` du doc `users/{uid}` en Firestore avec celui loggé par l'app iOS → doivent être identiques. Vide/différent = bug d'écriture.
+3. **Cohérence des IDs** (même piège que le livreur) : doc `users` avec ID = auth uid, et `orders`/`taxiRides.userId == auth uid` (le backend fait `users/{ride.userId}`).
+4. **Moment d'écriture** : token écrit au **login** + sur **`onTokenRefresh`** ; sur iOS, `getAPNSToken()` non-null AVANT `getToken()`.
+
+**Test qui tranche :** envoyer un "Send test message" au token **stocké dans `users/{uid}`** (pas celui du device). N'arrive pas → token en base mauvais/périmé (écriture Flutter). Arrive → problème de lookup backend (userId). Référence à copier : la logique de persistance du token de l'app **client Kotlin** (qui fonctionne).

@@ -1,5 +1,7 @@
 package com.example.velox_livreur.ui.home
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,14 +22,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,18 +54,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.example.velox_livreur.data.model.AcceptOrderState
+import com.example.velox_livreur.data.model.LivreurNotification
 import com.example.velox_livreur.ui.history.HistoryTab
 import com.example.velox_livreur.ui.home.tabs.HomeTab
 import com.example.velox_livreur.ui.profile.ProfileTab
 import com.example.velox_livreur.ui.theme.CockpitBackground
+import com.example.velox_livreur.ui.theme.CockpitError
+import com.example.velox_livreur.ui.theme.CockpitOnSurface
 import com.example.velox_livreur.ui.theme.CockpitSubText
+import com.example.velox_livreur.ui.theme.CockpitSurface
 import com.example.velox_livreur.ui.theme.CockpitSurfaceHigh
 import com.example.velox_livreur.ui.theme.NeonGreen
+import com.example.velox_livreur.ui.theme.NeonOrange
 
 @Composable
 fun HomeScreen(
@@ -70,6 +88,13 @@ fun HomeScreen(
     LaunchedEffect(uiState.restoredOrderId) {
         uiState.restoredOrderId?.let { orderId ->
             viewModel.consumeRestoredOrder()
+            onNavigateToDelivery(orderId)
+        }
+    }
+
+    LaunchedEffect(uiState.acceptedOrderId) {
+        uiState.acceptedOrderId?.let { orderId ->
+            viewModel.consumeAcceptedOrder()
             onNavigateToDelivery(orderId)
         }
     }
@@ -115,6 +140,188 @@ fun HomeScreen(
                 2 -> ProfileTab(onLogout = { viewModel.signOut(onLogout) })
             }
         }
+    }
+
+    if (uiState.showLocationRequiredDialog) {
+        LocationRequiredDialog(onDismiss = viewModel::dismissLocationRequiredDialog)
+    }
+
+    if (uiState.showAlreadyTakenDialog) {
+        AlreadyTakenDialog(onDismiss = viewModel::dismissAlreadyTakenDialog)
+    }
+
+    uiState.pendingNewOrder?.let { notification ->
+        NewOrderDialog(
+            notification = notification,
+            isAccepting = uiState.acceptState == AcceptOrderState.ACCEPTING,
+            onAccept = viewModel::acceptNewOrder,
+            onReject = viewModel::rejectNewOrder,
+        )
+    }
+}
+
+@Composable
+private fun LocationRequiredDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CockpitSurface,
+        icon = {
+            Icon(Icons.Default.LocationOff, contentDescription = null, tint = CockpitError)
+        },
+        title = {
+            Text(
+                text = "Localisation désactivée",
+                color = CockpitError,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Text(
+                text = "Vous devez activer la localisation de votre téléphone pour vous rendre disponible et recevoir des commandes.",
+                color = CockpitOnSurface,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    context.startActivity(
+                        Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    onDismiss()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = CockpitError),
+            ) {
+                Text("Activer", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Annuler", color = CockpitSubText)
+            }
+        },
+    )
+}
+
+@Composable
+private fun AlreadyTakenDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CockpitSurface,
+        icon = {
+            Icon(Icons.Default.Block, contentDescription = null, tint = CockpitError)
+        },
+        title = {
+            Text(
+                text = "Course déjà prise",
+                color = CockpitError,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Text(
+                text = "Un autre livreur a récupéré cette commande avant vous.",
+                color = CockpitOnSurface,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = CockpitError),
+            ) {
+                Text("OK", color = Color.White)
+            }
+        },
+    )
+}
+
+@Composable
+private fun NewOrderDialog(
+    notification: LivreurNotification,
+    isAccepting: Boolean,
+    onAccept: () -> Unit,
+    onReject: () -> Unit,
+) {
+    val data = notification.data
+    AlertDialog(
+        onDismissRequest = { if (!isAccepting) onReject() },
+        containerColor = CockpitSurface,
+        icon = {
+            Icon(Icons.Default.Restaurant, contentDescription = null, tint = NeonOrange)
+        },
+        title = {
+            Text(
+                text = "Nouvelle commande",
+                color = NeonGreen,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = data.restaurantName,
+                    color = CockpitOnSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                )
+                DialogInfoRow(Icons.Default.LocationOn, "Départ : ${data.pickupAddress}", NeonOrange)
+                DialogInfoRow(Icons.Default.LocationOn, "Arrivée : ${data.deliveryAddress}", NeonGreen)
+                Text(
+                    text = "Client : ${data.customerName}",
+                    color = CockpitSubText,
+                    fontSize = 13.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val meta = listOfNotNull(
+                        data.distanceFormatted.takeIf { it.isNotEmpty() },
+                        data.timeFormatted.takeIf { it.isNotEmpty() },
+                    ).joinToString(" • ")
+                    Text(text = meta, color = CockpitSubText, fontSize = 13.sp)
+                    Text(
+                        text = data.totalFormatted,
+                        color = NeonOrange,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onAccept,
+                enabled = !isAccepting,
+                colors = ButtonDefaults.buttonColors(containerColor = NeonGreen),
+            ) {
+                if (isAccepting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Color.Black,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Text("Accepter", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onReject, enabled = !isAccepting) {
+                Text("Refuser", color = CockpitError)
+            }
+        },
+    )
+}
+
+@Composable
+private fun DialogInfoRow(icon: ImageVector, text: String, tint: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = CockpitSubText, fontSize = 13.sp)
     }
 }
 

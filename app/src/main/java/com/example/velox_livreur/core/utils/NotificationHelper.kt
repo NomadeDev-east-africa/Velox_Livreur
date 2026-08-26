@@ -6,7 +6,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.velox_livreur.MainActivity
 import com.example.velox_livreur.R
@@ -22,18 +26,33 @@ class NotificationHelper @Inject constructor(
 
     companion object {
         const val CHANNEL_LOCATION = "velox_location"
-        const val CHANNEL_ORDERS = "velox_orders"
+
+        // Le son d'un channel est immuable une fois créé : pour appliquer new_order.mp3
+        // aux installations existantes, il faut un nouvel ID et supprimer l'ancien.
+        private const val CHANNEL_ORDERS_LEGACY = "velox_orders"
+
         const val NOTIF_ID_LOCATION = 1001
         const val NOTIF_ID_NEW_ORDER = 2001
 
         const val EXTRA_OPEN_ORDERS = "open_available_orders"
     }
 
+    // Déclarés avant le bloc init : les propriétés sont initialisées dans l'ordre
+    // de déclaration, et createChannels() en a besoin.
+    private val channelOrders: String =
+        context.getString(R.string.default_notification_channel_id)
+
+    private val newOrderSound: Uri =
+        Uri.parse("android.resource://${context.packageName}/${R.raw.new_order}")
+
     init {
-        createChannels()
+        ensureChannels()
     }
 
-    private fun createChannels() {
+    /** Idempotent : recréer un channel existant ne réinitialise pas les réglages utilisateur. */
+    fun ensureChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_LOCATION,
@@ -41,9 +60,10 @@ class NotificationHelper @Inject constructor(
                 NotificationManager.IMPORTANCE_LOW,
             ).apply { description = "Suivi GPS en arrière-plan" }
         )
+        manager.deleteNotificationChannel(CHANNEL_ORDERS_LEGACY)
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_ORDERS,
+                channelOrders,
                 "Nouvelles commandes",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
@@ -51,7 +71,21 @@ class NotificationHelper @Inject constructor(
                 enableVibration(true)
                 enableLights(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setSound(
+                    newOrderSound,
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
             }
+        )
+
+        // Vérification sur appareil : `adb logcat -s VeloxNotif` doit afficher
+        // sound=android.resource://<package>/<id>, pas null ni content://settings/...
+        Log.d(
+            "VeloxNotif",
+            "channel=$channelOrders sound=${manager.getNotificationChannel(channelOrders)?.sound}",
         )
     }
 
@@ -67,12 +101,15 @@ class NotificationHelper @Inject constructor(
 
     fun showNewOrderNotification(title: String, body: String) {
         wakeScreen()
-        val notification = NotificationCompat.Builder(context, CHANNEL_ORDERS)
+        val notification = NotificationCompat.Builder(context, channelOrders)
             .setContentTitle(title)
             .setContentText(body)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            // Ignoré sur API 26+ (le channel fait foi), utile sur API 24-25.
+            .setSound(newOrderSound)
+            .setDefaults(NotificationCompat.DEFAULT_VIBRATE or NotificationCompat.DEFAULT_LIGHTS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openOrdersIntent())
             .setFullScreenIntent(openOrdersIntent(), false)

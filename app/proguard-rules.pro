@@ -20,6 +20,12 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
+# ── Stack traces déobfuscables ───────────────────────────────
+# Sans ces attributs, le mapping ne permet pas de retrouver fichier + ligne
+# dans Crashlytics / Play Console.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
 # ── MapLibre (cartes) ────────────────────────────────────────
 -keep class org.maplibre.** { *; }
 -dontwarn org.maplibre.**

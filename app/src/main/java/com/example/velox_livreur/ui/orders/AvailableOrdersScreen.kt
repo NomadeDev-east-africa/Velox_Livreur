@@ -17,12 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.velox_livreur.data.model.AcceptOrderState
 import com.example.velox_livreur.data.model.LivreurNotification
+import com.example.velox_livreur.data.model.Order
 import com.example.velox_livreur.ui.theme.ColorError
 import com.example.velox_livreur.ui.theme.ColorSuccess
 import com.example.velox_livreur.ui.theme.ColorWarning
@@ -79,6 +82,29 @@ fun AvailableOrdersScreen(
             snackbarHostState.showSnackbar(it)
             viewModel.clearError()
         }
+    }
+
+    if (uiState.showAlreadyTakenDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissAlreadyTakenDialog,
+            icon = {
+                Icon(Icons.Default.Block, contentDescription = null, tint = ColorError)
+            },
+            title = {
+                Text(text = "Course déjà prise", color = ColorError, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text("Un autre livreur a récupéré cette commande avant vous.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = viewModel::dismissAlreadyTakenDialog,
+                    colors = ButtonDefaults.buttonColors(containerColor = ColorError),
+                ) {
+                    Text("OK", color = Color.White)
+                }
+            },
+        )
     }
 
     Scaffold(
@@ -128,7 +154,7 @@ fun AvailableOrdersScreen(
                         color = OrangeNomade,
                     )
                 }
-                uiState.notifications.isEmpty() -> {
+                uiState.notifications.isEmpty() && uiState.availableOrders.isEmpty() -> {
                     Column(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -158,6 +184,15 @@ fun AvailableOrdersScreen(
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (uiState.notifications.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = "Vos offres",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextSecondary,
+                                )
+                            }
+                        }
                         items(
                             items = uiState.notifications,
                             key = { it.id },
@@ -167,6 +202,25 @@ fun AvailableOrdersScreen(
                                 isAccepting = uiState.acceptState == AcceptOrderState.ACCEPTING,
                                 onAccept = { viewModel.acceptOrder(notification) },
                                 onReject = { viewModel.rejectOrder(notification) },
+                            )
+                        }
+                        if (uiState.availableOrders.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = "Autres commandes disponibles",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextSecondary,
+                                )
+                            }
+                        }
+                        items(
+                            items = uiState.availableOrders,
+                            key = { it.id },
+                        ) { order ->
+                            AvailableOrderCard(
+                                order = order,
+                                isAccepting = uiState.acceptState == AcceptOrderState.ACCEPTING,
+                                onAccept = { viewModel.acceptAvailableOrder(order) },
                             )
                         }
                     }
@@ -264,6 +318,71 @@ private fun NotificationCard(
                         Spacer(Modifier.width(4.dp))
                         Text("Accepter")
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AvailableOrderCard(
+    order: Order,
+    isAccepting: Boolean,
+    onAccept: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(2.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Restaurant, contentDescription = null, tint = OrangeNomade, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = order.restaurantName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            InfoRow(icon = Icons.Default.LocationOn, text = "Départ : ${order.restaurantAddress}", tint = OrangeNomade)
+            InfoRow(icon = Icons.Default.LocationOn, text = "Arrivée : ${order.deliveryAddress}", tint = ColorSuccess)
+
+            Text(
+                text = "Client : ${order.userName}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Text(
+                    text = order.totalFormatted,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = OrangeNomade,
+                )
+            }
+
+            Button(
+                onClick = onAccept,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isAccepting,
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ColorSuccess),
+            ) {
+                if (isAccepting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Accepter")
                 }
             }
         }

@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">Velox Livreur</string>
+
+    <!--
+      Channel utilisé par le SDK Firebase quand il affiche lui-même une notification
+      (payload "notification", app en arrière-plan/tuée) sans android_channel_id.
+      Source de vérité unique : référencé par le manifest ET NotificationHelper.
+    -->
+    <string name="default_notification_channel_id" translatable="false">velox_orders_v2</string>
 </resources>

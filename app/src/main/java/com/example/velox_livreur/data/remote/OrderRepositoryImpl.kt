@@ -14,6 +14,7 @@ import com.example.velox_livreur.data.model.Order
 import com.example.velox_livreur.domain.repository.OrderRepository
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -82,51 +83,93 @@ class OrderRepositoryImpl @Inject constructor(
         awaitClose { listener.remove() }
     }.distinctUntilChanged()
 
+    // Une commande "ready" a forcément deliveryDriverId == null : les deux seuls
+    // chemins qui posent deliveryDriverId (self-assign ici, ou l'ancien flux via
+    // notification) font passer le statut à "delivering" dans la même écriture
+    // atomique. Filtrer sur le statut suffit donc, et évite l'écueil Firestore
+    // où whereEqualTo(champ, null) ne matche pas les documents où le champ est
+    // absent plutôt qu'explicitement null.
+    override fun observeAvailableOrders(): Flow<List<Order>> = callbackFlow {
+        val listener = orders()
+            .whereEqualTo(FirebaseFields.STATUS, OrderStatus.READY)
+            .orderBy(FirebaseFields.CREATED_AT, com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(AppConfig.NOTIFICATION_LIMIT.toLong())
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    Log.e("OrderRepo", "observeAvailableOrders error", error)
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents?.mapNotNull { Order.fromDocument(it) } ?: emptyList()
+                trySend(list)
+            }
+        awaitClose { listener.remove() }
+    }.distinctUntilChanged()
+
     override suspend fun acceptOrder(
         orderId: String,
         livreurId: String,
         livreurName: String,
         notificationId: String,
     ): AcceptOrderResult = withRetry {
-        val result = firestore.runTransaction { transaction ->
-            val orderRef = orders().document(orderId)
-            val notifRef = notifications().document(notificationId)
-            val livreurRef = livreurs().document(livreurId)
+        try {
+            val committed = firestore.runTransaction { transaction ->
+                val orderRef = orders().document(orderId)
+                val livreurRef = livreurs().document(livreurId)
 
-            val orderSnap = transaction.get(orderRef)
-            val currentStatus = orderSnap.getString(FirebaseFields.STATUS)
-            val currentDriverId = orderSnap.getString(FirebaseFields.DELIVERY_DRIVER_ID)
+                val orderSnap = transaction.get(orderRef)
+                val currentStatus = orderSnap.getString(FirebaseFields.STATUS)
+                val currentDriverId = orderSnap.getString(FirebaseFields.DELIVERY_DRIVER_ID)
 
-            if (currentStatus != OrderStatus.READY || currentDriverId != null) {
-                return@runTransaction false
+                if (currentStatus != OrderStatus.READY || currentDriverId != null) {
+                    return@runTransaction false
+                }
+
+                transaction.update(orderRef, mapOf(
+                    FirebaseFields.STATUS to OrderStatus.DELIVERING,
+                    FirebaseFields.DELIVERY_DRIVER_ID to livreurId,
+                    FirebaseFields.DELIVERY_DRIVER_NAME to livreurName,
+                    FirebaseFields.DRIVER_EARNINGS to AppConfig.BASE_EARNINGS_PER_DELIVERY,
+                    FirebaseFields.ASSIGNED_AT to FieldValue.serverTimestamp(),
+                    FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
+                ))
+
+                // Commande récupérée par parcours libre (Commandes disponibles) :
+                // aucune livreurNotifications n'a été créée pour ce livreur, rien à
+                // marquer "accepted". Un update() sur un doc inexistant ferait
+                // échouer toute la transaction.
+                if (notificationId.isNotBlank()) {
+                    transaction.update(notifications().document(notificationId), mapOf(
+                        FirebaseFields.ACCEPTED to true,
+                        FirebaseFields.READ to true,
+                        FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
+                    ))
+                }
+
+                transaction.update(livreurRef, mapOf(
+                    FirebaseFields.IS_AVAILABLE to false,
+                    FirebaseFields.CURRENT_ORDER_ID to orderId,
+                    FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
+                ))
+
+                true
+            }.await()
+
+            if (committed) AcceptOrderResult.Success(orderId) else AcceptOrderResult.AlreadyTaken
+        } catch (e: FirebaseFirestoreException) {
+            // La règle Firestore sur orders n'autorise la lecture d'une commande "ready"
+            // qu'au livreur déjà assigné, OU tant que deliveryDriverId == null (parcours
+            // libre) : dès qu'un autre livreur a accepté entre l'affichage de la carte et
+            // ce clic, deliveryDriverId pointe vers quelqu'un d'autre et
+            // transaction.get(orderRef) est refusé AVANT même d'atteindre le
+            // "currentDriverId != null" ci-dessus. Sans ce catch, ce PERMISSION_DENIED
+            // attendu remontait comme une erreur générique ET était bêtement retenté par
+            // withRetry.
+            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                AcceptOrderResult.AlreadyTaken
+            } else {
+                throw e
             }
-
-            transaction.update(orderRef, mapOf(
-                FirebaseFields.STATUS to OrderStatus.DELIVERING,
-                FirebaseFields.DELIVERY_DRIVER_ID to livreurId,
-                FirebaseFields.DELIVERY_DRIVER_NAME to livreurName,
-                FirebaseFields.DRIVER_EARNINGS to AppConfig.BASE_EARNINGS_PER_DELIVERY,
-                FirebaseFields.ASSIGNED_AT to FieldValue.serverTimestamp(),
-                FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
-            ))
-
-            transaction.update(notifRef, mapOf(
-                FirebaseFields.ACCEPTED to true,
-                FirebaseFields.READ to true,
-                FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
-            ))
-
-            transaction.update(livreurRef, mapOf(
-                FirebaseFields.IS_AVAILABLE to false,
-                FirebaseFields.CURRENT_ORDER_ID to orderId,
-                FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
-            ))
-
-            true
-        }.await()
-
-        if (result) AcceptOrderResult.Success(orderId)
-        else AcceptOrderResult.Error("Commande déjà acceptée par un autre livreur")
+        }
     }
 
     override suspend fun markAsPickedUp(orderId: String): Boolean = withRetry {

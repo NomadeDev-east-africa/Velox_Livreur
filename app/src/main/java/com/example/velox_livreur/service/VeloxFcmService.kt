@@ -1,48 +1,49 @@
 package com.example.velox_livreur.service
 
 import android.util.Log
+import com.example.velox_livreur.core.utils.FcmTokenSynchronizer
 import com.example.velox_livreur.core.utils.NotificationHelper
-import com.example.velox_livreur.domain.repository.AuthRepository
-import com.example.velox_livreur.domain.repository.LivreurRepository
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 
 @AndroidEntryPoint
 class VeloxFcmService : FirebaseMessagingService() {
 
-    @Inject lateinit var authRepository: AuthRepository
-    @Inject lateinit var livreurRepository: LivreurRepository
+    @Inject lateinit var tokenSynchronizer: FcmTokenSynchronizer
     @Inject lateinit var notificationHelper: NotificationHelper
-
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         Log.d("VeloxFCM", "Nouveau token FCM reçu")
-        val uid = authRepository.currentUid ?: return
-        serviceScope.launch {
-            runCatching {
-                livreurRepository.updateFcmToken(uid, token)
-            }.onFailure { e ->
-                Log.e("VeloxFCM", "Échec sauvegarde token : ${e.message}")
-            }
-        }
+        // onNewToken s'exécute déjà hors du thread principal : on bloque volontairement
+        // pour que le service ne soit pas détruit avant la fin de l'écriture.
+        runBlocking { tokenSynchronizer.onTokenRefreshed(token) }
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
-        val type = message.data["type"] ?: return
-        when (type) {
-            "new_order" -> handleNewOrder(message)
+        Log.d(
+            "VeloxFCM",
+            "Message reçu — data=${message.data}, notification=${message.notification != null}",
+        )
+        when (message.data["type"]) {
             "order_cancelled" -> handleOrderCancelled(message)
-            else -> Log.d("VeloxFCM", "Type inconnu : $type")
+            // order_ready_for_delivery : type réellement envoyé par la Cloud Function
+            // sendOrderReadyNotifications. Sans ce cas explicite, il ne tombait dans
+            // handleNewOrder que par l'effet de bord du else (notification != null).
+            "new_order", "order_ready_for_delivery" -> handleNewOrder(message)
+            else -> {
+                // Message "notification" sans data.type : au premier plan, Android
+                // ne l'affiche pas automatiquement → on l'affiche nous-mêmes.
+                if (message.notification != null) {
+                    handleNewOrder(message)
+                } else {
+                    Log.d("VeloxFCM", "Message ignoré (ni new_order, ni notification)")
+                }
+            }
         }
     }
 
@@ -62,10 +63,5 @@ class VeloxFcmService : FirebaseMessagingService() {
         Log.d("VeloxFCM", "Commande annulée : $orderId")
         // Le stream Firestore détecte automatiquement le changement de statut
         // Pas besoin d'action supplémentaire ici
-    }
-
-    override fun onDestroy() {
-        serviceScope.cancel()
-        super.onDestroy()
     }
 }

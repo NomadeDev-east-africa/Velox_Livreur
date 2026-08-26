@@ -53,21 +53,22 @@ class ProfileViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
-    fun saveProfile(name: String, phone: String, vehicleType: String, licensePlate: String) {
+    /**
+     * Le livreur ne peut modifier que son numéro (et sa photo) : nom, email et
+     * informations véhicule restent gérés par l'administration.
+     */
+    fun savePhone(phone: String) {
         val uid = uid ?: return
+        val trimmed = phone.trim()
+        if (trimmed.isBlank()) {
+            _uiState.value = _uiState.value.copy(error = "Le numéro ne peut pas être vide")
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSaving = true, error = null)
             runCatching {
-                livreurRepository.updateProfile(
-                    uid,
-                    mapOf(
-                        FirebaseFields.NAME to name,
-                        FirebaseFields.PHONE to phone,
-                        FirebaseFields.VEHICLE_TYPE to vehicleType,
-                        FirebaseFields.LICENSE_PLATE to licensePlate,
-                    ),
-                )
-                _uiState.value = _uiState.value.copy(isSaving = false, successMessage = "Profil mis à jour")
+                livreurRepository.updateProfile(uid, mapOf(FirebaseFields.PHONE to trimmed))
+                _uiState.value = _uiState.value.copy(isSaving = false, successMessage = "Numéro mis à jour")
             }.onFailure { e ->
                 FirebaseCrashlytics.getInstance().recordException(e)
                 _uiState.value = _uiState.value.copy(isSaving = false, error = e.message ?: "Erreur")

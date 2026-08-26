@@ -33,7 +33,9 @@ Cette politique décrit quelles données personnelles sont collectées, pourquoi
 | Marque, modèle, année, couleur | Identification du véhicule |
 
 ### 2.3 Données de localisation
-L'application collecte votre **position GPS en temps réel** lorsque vous êtes connecté et disponible. Cette collecte s'effectue en arrière-plan via un service de premier plan (notification permanente visible).
+L'application collecte votre **position GPS en temps réel** uniquement lorsque vous êtes connecté et que vous avez activé le statut « Disponible ». La collecte s'effectue via un **service de premier plan** (`foregroundServiceType="location"`), signalé en permanence par une **notification visible** que vous pouvez voir à tout moment.
+
+L'application **ne demande pas** la permission de localisation en arrière-plan (`ACCESS_BACKGROUND_LOCATION`) : la seule autorisation « pendant l'utilisation de l'application » suffit. Le suivi démarre lorsque vous passez « Disponible » et s'arrête dès que vous quittez ce statut ou vous déconnectez.
 
 **Utilisation** : transmission de votre position aux clients et à la plateforme pour le suivi de livraison en temps réel.  
 **Conservation en direct** : la position est écrasée à chaque mise à jour (toutes les 10 secondes), seule la dernière position connue est conservée dans Firestore.
@@ -51,7 +53,12 @@ L'application collecte votre **position GPS en temps réel** lorsque vous êtes 
 |---|---|
 | Token FCM (Firebase Cloud Messaging) | Réception des notifications push |
 | Données de crash (Crashlytics) | Débogage et amélioration de l'application |
-| Données d'utilisation (Firebase Analytics) | Mesure d'audience anonymisée |
+| Données d'utilisation (Firebase Analytics) | Mesure d'audience : écrans consultés, sessions |
+| Identifiant publicitaire Android (Advertising ID) | Collecté par Firebase Analytics à des fins de mesure d'audience |
+
+L'application **n'affiche aucune publicité** et ne partage l'identifiant publicitaire avec
+aucune régie. Vous pouvez le réinitialiser ou le supprimer à tout moment depuis les paramètres
+Android (Paramètres → Google → Annonces).
 
 ---
 
@@ -60,7 +67,7 @@ L'application collecte votre **position GPS en temps réel** lorsque vous êtes 
 Le traitement de vos données repose sur :
 - **L'exécution du contrat** qui vous lie à Velox en tant que livreur partenaire (localisation, gestion des commandes, rémunération)
 - **L'intérêt légitime** de la plateforme pour assurer la qualité et la sécurité du service (Crashlytics, analytics)
-- **Votre consentement** explicite pour la collecte de localisation en arrière-plan, demandé lors de la première utilisation
+- **Votre consentement** explicite pour la collecte de localisation, demandé via la boîte de dialogue système Android lors de la première utilisation, et révocable à tout moment
 
 ---
 
@@ -74,6 +81,13 @@ Vos données sont partagées uniquement dans les cas suivants :
 | Restaurateur | Nom, statut de la livraison | Coordination de la préparation |
 | Firebase (Google) | Toutes les données listées | Infrastructure technique (hébergement, auth, notifications) |
 | Firebase Crashlytics | Données techniques anonymisées | Correction de bugs |
+| **OSRM** (`router.project-osrm.org`) | Coordonnées GPS du livreur et coordonnées du point de livraison | Calcul de l'itinéraire routier affiché sur la carte |
+| **CARTO** (`basemaps.cartocdn.com`) | Coordonnées de la zone de carte affichée, adresse IP | Fourniture des fonds de carte |
+
+**Précision sur les services cartographiques** : le calcul d'itinéraire transmet à OSRM la
+position du livreur et le point de destination, sans nom ni identifiant de compte. L'affichage
+de la carte transmet à CARTO la zone géographique consultée. Aucune de ces requêtes ne contient
+d'identité, de numéro de téléphone ou d'identifiant de commande.
 
 Vos données ne sont **jamais vendues** à des tiers.
 
@@ -98,12 +112,14 @@ Vos données ne sont **jamais vendues** à des tiers.
 |---|---|
 | `ACCESS_FINE_LOCATION` | Localisation GPS précise pour le suivi de livraison |
 | `ACCESS_COARSE_LOCATION` | Localisation approximative (fallback) |
-| `ACCESS_BACKGROUND_LOCATION` | Suivi GPS en arrière-plan pendant les livraisons |
-| `FOREGROUND_SERVICE` | Service de localisation avec notification visible |
-| `CAMERA` | Prise de photo de preuve de livraison |
-| `READ_MEDIA_IMAGES` | Sélection de photo de profil depuis la galerie |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` | Service de localisation avec notification visible |
 | `POST_NOTIFICATIONS` | Affichage des notifications de nouvelles commandes |
-| `INTERNET` | Synchronisation avec les serveurs Velox |
+| `INTERNET` / `ACCESS_NETWORK_STATE` | Synchronisation avec les serveurs Velox |
+| `WAKE_LOCK` / `USE_FULL_SCREEN_INTENT` | Affichage des alertes de nouvelle commande |
+
+L'application **ne demande aucune** des permissions suivantes : `ACCESS_BACKGROUND_LOCATION`,
+`CAMERA`, `READ_MEDIA_IMAGES`. La photo de profil est prise via l'application appareil-photo
+du système, qui ne requiert aucune permission côté Velox Livreur.
 
 Vous pouvez révoquer chaque permission depuis les paramètres Android de votre appareil. La révocation de la permission de localisation désactivera le suivi en temps réel.
 

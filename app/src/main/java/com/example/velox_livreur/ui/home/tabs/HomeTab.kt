@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Star
@@ -53,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import com.example.velox_livreur.data.model.Order
 import com.example.velox_livreur.ui.home.HomeUiState
 import com.example.velox_livreur.ui.theme.CockpitBackground
+import com.example.velox_livreur.ui.theme.CockpitError
+import com.example.velox_livreur.ui.theme.CockpitErrorContainer
 import com.example.velox_livreur.ui.theme.CockpitSubText
 import com.example.velox_livreur.ui.theme.CockpitSurface
 import com.example.velox_livreur.ui.theme.CockpitSurfaceHigh
@@ -148,8 +151,12 @@ fun HomeTab(
                 active = isAvailable,
                 activeColor = NeonOrange,
                 pulseAlpha = slowPulse,
-                onClick = { if (isOnline) onToggleAvailable() },
+                onClick = onToggleAvailable,
             )
+        }
+
+        if (uiState.showLocationDisabledBanner) {
+            LocationDisabledBanner()
         }
 
         SectionLabel("RADAR DE ZONE")
@@ -202,6 +209,34 @@ fun HomeTab(
         WalletCard(earnings = telemetryValues.third)
 
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun LocationDisabledBanner() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(CockpitErrorContainer.copy(alpha = 0.25f))
+            .border(1.dp, CockpitError.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            Icons.Default.LocationOff,
+            contentDescription = null,
+            tint = CockpitError,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = "Vous n'êtes pas considéré comme disponible car votre localisation est désactivée.",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = CockpitError,
+            lineHeight = 16.sp,
+        )
     }
 }
 

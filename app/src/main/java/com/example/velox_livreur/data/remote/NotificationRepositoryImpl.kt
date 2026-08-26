@@ -9,6 +9,7 @@ import com.example.velox_livreur.data.model.LivreurNotification
 import com.example.velox_livreur.domain.repository.NotificationRepository
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -29,15 +30,26 @@ class NotificationRepositoryImpl @Inject constructor(
             val listener = collection()
                 .whereEqualTo(FirebaseFields.USER_ID, livreurId)
                 .whereEqualTo(FirebaseFields.ACCEPTED, false)
-                .whereEqualTo(FirebaseFields.REJECTED, false)
+                // Trier AVANT de limiter : sans ça, Firestore renvoie ses 20
+                // premiers résultats dans un ordre non garanti, et de vieux
+                // documents jamais nettoyés peuvent noyer les commandes du jour.
+                .orderBy(FirebaseFields.CREATED_AT, Query.Direction.DESCENDING)
                 .limit(AppConfig.NOTIFICATION_LIMIT.toLong())
                 .addSnapshotListener { snap, error ->
                     if (error != null) {
+                        // Ne jamais close() le flow ici : une erreur Firestore (ex.
+                        // PERMISSION_DENIED transitoire suite à expiration/révocation
+                        // du token pendant que le listener est encore actif) fermerait
+                        // le callbackFlow avec l'exception, qui remonterait alors non
+                        // catchée dans la coroutine du ViewModel (.onEach{}.launchIn())
+                        // et ferait planter l'app. Même pattern défensif que les
+                        // listeners d'OrderRepositoryImpl : on logue et on ignore.
                         Log.e("NotificationRepo", "observeAvailableNotifications error", error)
                         return@addSnapshotListener
                     }
                     val list = snap?.documents
                         ?.mapNotNull { LivreurNotification.fromDocument(it) }
+                        ?.filter { !it.rejected }
                         ?.sortedByDescending { it.createdAt }
                         ?.distinctBy { it.orderId }
                         ?: emptyList()
@@ -79,6 +91,12 @@ class NotificationRepositoryImpl @Inject constructor(
                     FirebaseFields.UPDATED_AT to FieldValue.serverTimestamp(),
                 )
             ).await()
+        }
+    }
+
+    override suspend fun deleteNotification(notificationId: String) {
+        withRetry {
+            collection().document(notificationId).delete().await()
         }
     }
 }

@@ -12,6 +12,7 @@ import com.example.velox_livreur.core.utils.NotificationHelper
 import com.example.velox_livreur.core.utils.PermissionHelper
 import com.example.velox_livreur.domain.repository.AuthRepository
 import com.example.velox_livreur.domain.repository.LivreurRepository
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.firestore.GeoPoint
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -40,17 +41,32 @@ class LocationForegroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NotificationHelper.NOTIF_ID_LOCATION,
-                notificationHelper.buildLocationNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
-            )
-        } else {
-            startForeground(
-                NotificationHelper.NOTIF_ID_LOCATION,
-                notificationHelper.buildLocationNotification(),
-            )
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NotificationHelper.NOTIF_ID_LOCATION,
+                    notificationHelper.buildLocationNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+                )
+            } else {
+                startForeground(
+                    NotificationHelper.NOTIF_ID_LOCATION,
+                    notificationHelper.buildLocationNotification(),
+                )
+            }
+        } catch (e: IllegalStateException) {
+            // Android 12+ : ForegroundServiceStartNotAllowedException (sous-classe
+            // d'IllegalStateException, dispo seulement API 31+, d'où le catch sur le
+            // type parent pour rester compilable/vérifiable dès minSdk 24). Survient
+            // quand le système relance ce service (START_STICKY) après avoir tué le
+            // process pendant que l'app est totalement en arrière-plan : plus aucune
+            // exemption pour promouvoir le service en foreground. Le tracking GPS
+            // reprendra à la prochaine ouverture de l'app (HomeViewModel relance le
+            // service via observeLivreur -> reactToOnlineChange si isOnline == true).
+            Log.e("LocationService", "startForeground refusé par le système", e)
+            FirebaseCrashlytics.getInstance().recordException(e)
+            stopSelf()
+            return START_NOT_STICKY
         }
         startTracking()
         return START_STICKY

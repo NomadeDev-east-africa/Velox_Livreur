@@ -53,9 +53,9 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     override suspend fun signOut(uid: String) {
+        // Effacer le token FCM au logout (ne plus recevoir de notifs), tant que la
+        // session Firebase est encore valide pour les règles Firestore.
         runCatching {
-            // Effacer le token FCM au logout (ne plus recevoir de notifs)
-            messaging.deleteToken().await()
             firestore.collection(FirebaseCollections.LIVREURS).document(uid).update(
                 mapOf(
                     FirebaseFields.IS_ONLINE to false,
@@ -66,5 +66,8 @@ class AuthRepositoryImpl @Inject constructor(
             ).await()
         }
         auth.signOut()
+        // deleteToken() en dernier : il déclenche onNewToken, qui réécrirait le token
+        // fraîchement effacé si une session était encore active.
+        runCatching { messaging.deleteToken().await() }
     }
 }

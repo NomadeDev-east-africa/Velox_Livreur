@@ -2,18 +2,22 @@ package com.example.velox_livreur.ui.active
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -62,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.velox_livreur.data.model.Order
 import com.example.velox_livreur.ui.components.StatusChip
@@ -102,35 +107,51 @@ fun DeliveryScreen(
         }
     }
 
+    // Mode navigation plein écran (livreur → client). Réinitialisé hors phase de livraison.
+    var isNavigating by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(uiState.phase) {
+        if (uiState.phase != DeliveryPhase.DELIVERING) isNavigating = false
+    }
+
+    // Retour système intercepté : sans ce handler, Compose Navigation fait un popBackStack()
+    // silencieux qui saute cancelDelivery()/completeDelivery() — la commande reste "delivering"
+    // et le livreur "currentOrderId" en Firestore, ce qui masque indéfiniment les commandes
+    // disponibles (Livreur.canAcceptOrders) sans qu'aucune annulation n'ait été faite.
+    BackHandler {
+        if (isNavigating) isNavigating = false else viewModel.showCancelDialog()
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Livraison en cours", style = MaterialTheme.typography.titleMedium)
-                        uiState.order?.let {
-                            StatusChip(it.status, it.deliveryStatus)
+            if (!isNavigating) {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("Livraison en cours", style = MaterialTheme.typography.titleMedium)
+                            uiState.order?.let {
+                                StatusChip(it.status, it.deliveryStatus)
+                            }
                         }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { viewModel.showCancelDialog() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Annuler")
-                    }
-                },
-                actions = {
-                    // Appel client rapide
-                    uiState.order?.userPhone?.let { phone ->
-                        IconButton(onClick = {
-                            context.startActivity(
-                                Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
-                            )
-                        }) {
-                            Icon(Icons.Default.Call, contentDescription = "Appeler le client", tint = ColorSuccess)
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { viewModel.showCancelDialog() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Annuler")
                         }
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        // Appel client rapide
+                        uiState.order?.userPhone?.let { phone ->
+                            IconButton(onClick = {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
+                                )
+                            }) {
+                                Icon(Icons.Default.Call, contentDescription = "Appeler le client", tint = ColorSuccess)
+                            }
+                        }
+                    },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
@@ -143,10 +164,21 @@ fun DeliveryScreen(
 
         val order = uiState.order ?: return@Scaffold
 
-        // Mode navigation suivi (livreur → client). Réinitialisé hors phase de livraison.
-        var isNavigating by rememberSaveable { mutableStateOf(false) }
-        LaunchedEffect(uiState.phase) {
-            if (uiState.phase != DeliveryPhase.DELIVERING) isNavigating = false
+        if (isNavigating) {
+            // Pas de .padding(innerPadding) ici : la carte doit rester vraiment plein écran
+            // (sous les barres système), c'est tout l'intérêt du mode navigation. Les
+            // contrôles (overlays haut/bas) appliquent leurs propres insets individuellement
+            // à l'intérieur de FullScreenNavigationMap — cf. skill edge-to-edge.
+            FullScreenNavigationMap(
+                order = order,
+                driverLocation = uiState.driverLocation,
+                routePoints = uiState.routePoints,
+                isUpdating = uiState.isUpdating,
+                onStopNavigation = { isNavigating = false },
+                onComplete = { viewModel.completeDelivery() },
+                modifier = Modifier.fillMaxSize(),
+            )
+            return@Scaffold
         }
 
         Column(
@@ -168,11 +200,10 @@ fun DeliveryScreen(
                 phase = uiState.phase,
                 driverLocation = uiState.driverLocation,
                 routePoints = uiState.routePoints,
-                navigating = isNavigating,
-                onToggleNavigation = { isNavigating = !isNavigating },
+                onStartNavigation = { isNavigating = true },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isNavigating) 360.dp else 220.dp),
+                    .height(220.dp),
             )
 
             Column(
@@ -265,8 +296,7 @@ private fun DeliveryMap(
     phase: DeliveryPhase,
     driverLocation: android.location.Location?,
     routePoints: List<Pair<Double, Double>>,
-    navigating: Boolean,
-    onToggleNavigation: () -> Unit,
+    onStartNavigation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Destination selon la phase : restaurant tant qu'on va le chercher, puis client.
@@ -287,28 +317,132 @@ private fun DeliveryMap(
             routeStart = driverLatLng,
             routeEnd = destLatLng,
             routePolyline = routePolyline,
-            navigating = navigating,
+            navigating = false,
             bearing = driverBearing,
             zoom = 15.0,
             modifier = Modifier.fillMaxSize(),
         )
 
         // Bouton navigation : visible uniquement en phase de livraison (livreur → client).
+        // Ouvre la carte en plein écran (FullScreenNavigationMap), pas de suivi inline ici.
         if (phase == DeliveryPhase.DELIVERING) {
             ExtendedFloatingActionButton(
-                onClick = onToggleNavigation,
+                onClick = onStartNavigation,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(12.dp),
-                containerColor = if (navigating) ColorError else BleuNomade,
+                containerColor = BleuNomade,
                 contentColor = Color.White,
             ) {
-                Icon(
-                    if (navigating) Icons.Default.Close else Icons.Default.Navigation,
-                    contentDescription = null,
-                )
+                Icon(Icons.Default.Navigation, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (navigating) "Arrêter" else "Naviguer", fontWeight = FontWeight.SemiBold)
+                Text("Naviguer", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/**
+ * Carte plein écran affichée pendant le suivi navigation (livreur → client) : remplace
+ * entièrement la TopAppBar et les cartes d'info pour laisser le maximum d'espace à la carte,
+ * avec les seules actions utiles en overlay (fermer, appeler, terminer la livraison).
+ */
+@Composable
+private fun FullScreenNavigationMap(
+    order: Order,
+    driverLocation: android.location.Location?,
+    routePoints: List<Pair<Double, Double>>,
+    isUpdating: Boolean,
+    onStopNavigation: () -> Unit,
+    onComplete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val destLatLng = LatLng(order.deliveryLocation.latitude, order.deliveryLocation.longitude)
+    val driverLatLng = driverLocation?.let { LatLng(it.latitude, it.longitude) }
+    val driverBearing = driverLocation?.takeIf { it.hasBearing() }?.bearing
+    val routePolyline = remember(routePoints) {
+        routePoints.map { (lat, lng) -> LatLng(lat, lng) }
+    }
+
+    Box(modifier.fillMaxSize()) {
+        VeloxMap(
+            center = driverLatLng ?: destLatLng,
+            routeStart = driverLatLng,
+            routeEnd = destLatLng,
+            routePolyline = routePolyline,
+            navigating = true,
+            bearing = driverBearing,
+            zoom = 15.0,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Overlay haut : fermer la navigation + appeler le client.
+        // windowInsetsPadding(systemBars) + zIndex : la carte est en plein écran sous les
+        // barres système (cf. modifier de FullScreenNavigationMap plus haut), ces contrôles
+        // doivent donc consommer eux-mêmes l'inset status bar pour rester tappables, et
+        // passer explicitement devant la MapView (AndroidView) qui peut sinon se composer
+        // par-dessus les overlays Compose selon le device.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .zIndex(1f)
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconButton(
+                onClick = onStopNavigation,
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)),
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "Fermer la navigation", tint = Color.White)
+            }
+            IconButton(
+                onClick = {
+                    context.startActivity(
+                        Intent(Intent.ACTION_DIAL, Uri.parse("tel:${order.userPhone}"))
+                    )
+                },
+                modifier = Modifier.background(ColorSuccess, RoundedCornerShape(50)),
+            ) {
+                Icon(Icons.Default.Call, contentDescription = "Appeler le client", tint = Color.White)
+            }
+        }
+
+        // Overlay bas : adresse de livraison + bouton de fin de course. C'est ce bouton
+        // "Livraison terminée" qui pouvait se retrouver masqué/inaccessible derrière la barre
+        // de navigation système (3 boutons) faute d'inset explicite ici.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .zIndex(1f)
+                .background(Color.Black.copy(alpha = 0.55f))
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.LocationOn, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(order.deliveryAddress, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            }
+            Button(
+                onClick = onComplete,
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ColorSuccess),
+                enabled = !isUpdating,
+            ) {
+                if (isUpdating) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Livraison terminée", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

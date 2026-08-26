@@ -98,7 +98,7 @@ object VehicleType {
 }
 
 object AppConfig {
-    const val BASE_EARNINGS_PER_DELIVERY = 400.0  // FDJ
+    const val BASE_EARNINGS_PER_DELIVERY = 500.0  // FDJ
     const val GPS_UPDATE_INTERVAL_SECONDS = 10L
     const val GPS_DISTANCE_FILTER_METERS = 10f
     const val GPS_ARRIVAL_THRESHOLD_METERS = 50f
@@ -106,6 +106,10 @@ object AppConfig {
     const val RETRY_INITIAL_DELAY_MS = 500L
     const val NOTIFICATION_LIMIT = 20
     const val HISTORY_LIMIT = 50
+
+    // Durée de vie d'une commande disponible : au-delà, elle disparaît de la liste
+    // livreur et son document livreurNotifications est supprimé.
+    const val NOTIFICATION_TTL_MILLIS = 5L * 60L * 60L * 1000L  // 5 heures
 }
 
 object StoragePaths {
@@ -119,4 +123,8 @@ object StoragePaths {
 object DataStoreKeys {
     const val CURRENT_ORDER_ID = "current_order_id"
     const val LIVREUR_ID = "livreur_id"
+
+    // Token FCM reçu alors qu'aucune session n'était active (ou dont l'écriture
+    // Firestore a échoué) : rejoué au prochain démarrage authentifié.
+    const val PENDING_FCM_TOKEN = "pending_fcm_token"
 }

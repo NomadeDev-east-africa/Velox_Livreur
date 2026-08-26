@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Velox_Livreur" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Velox_Livreur" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- android:statusBarColor / android:navigationBarColor supprimés : dépréciés et
+             ignorés par le système en edge-to-edge (targetSdk 35+, enableEdgeToEdge() dans
+             MainActivity gère déjà la transparence pour toutes les API supportées). Les
+             conserver, même en transparent, déclenche l'avertissement Play Console
+             "utilise des API ou paramètres dépréciés pour l'edge-to-edge". -->
+    </style>
 
     <style name="Theme.Velox_Livreur.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF6B00</item>
+        <item name="windowSplashScreenBackground">#000000</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/logo_livreur</item>
         <item name="postSplashScreenTheme">@style/Theme.Velox_Livreur</item>
     </style>

@@ -23,8 +23,8 @@ android {
         applicationId = "dj.nomade.velox_livreur"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 13
+        versionName = "1.0.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -42,6 +42,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -114,6 +115,10 @@ dependencies {
     implementation(libs.firebase.messaging)
     implementation(libs.firebase.storage)
     implementation(libs.firebase.crashlytics)
+    // firebase-analytics : réintégré volontairement. Le SDK collecte l'identifiant
+    // publicitaire (AD_ID) et les interactions écran. À déclarer dans Play Console :
+    // ID publicitaire = Oui (raison : Analytics), Data safety = App activity /
+    // App interactions + Device or other IDs.
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.functions)
 

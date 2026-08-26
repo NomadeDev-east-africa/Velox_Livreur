@@ -26,9 +26,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -59,6 +63,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,17 +92,11 @@ fun ProfileTab(
 
     val livreur = uiState.livreur
 
-    var editName by remember(livreur?.id) { mutableStateOf(livreur?.name ?: "") }
+    // Seuls le téléphone et la photo sont modifiables par le livreur : le nom,
+    // l'email et les informations véhicule sont gérés par l'administration.
     var editPhone by remember(livreur?.id) { mutableStateOf(livreur?.phone ?: "") }
-    var editVehicleType by remember(livreur?.id) { mutableStateOf(livreur?.vehicleType ?: VehicleType.MOTO) }
-    var editLicensePlate by remember(livreur?.id) { mutableStateOf(livreur?.licensePlate ?: "") }
 
-    val isDirty = livreur != null && (
-        editName != livreur.name ||
-        editPhone != livreur.phone ||
-        editVehicleType != livreur.vehicleType ||
-        editLicensePlate != livreur.licensePlate
-    )
+    val isDirty = livreur != null && editPhone.trim() != livreur.phone
 
     var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
@@ -192,57 +191,32 @@ fun ProfileTab(
         }
 
         InfoListSection(
+            name = livreur?.name ?: "—",
+            email = livreur?.email?.takeIf { it.isNotBlank() } ?: "—",
             phone = livreur?.phone ?: "—",
             vehicleType = livreur?.vehicleType ?: VehicleType.MOTO,
+            licensePlate = livreur?.licensePlate?.takeIf { it.isNotBlank() } ?: "—",
             statusLabel = livreur?.statusLabel ?: "—",
         )
 
-        SectionLabel("MODIFIER LE PROFIL")
+        SectionLabel("MODIFIER MON NUMÉRO")
 
-        OutlinedTextField(
-            value = editName,
-            onValueChange = { editName = it },
-            label = { Text("Nom complet", color = CockpitSubText) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            colors = cockpitTextFieldColors(),
-        )
         OutlinedTextField(
             value = editPhone,
             onValueChange = { editPhone = it },
             label = { Text("Téléphone", color = CockpitSubText) },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             modifier = Modifier.fillMaxWidth(),
             colors = cockpitTextFieldColors(),
         )
 
-        SectionLabel("VÉHICULE")
-
-        Row(
+        Text(
+            text = "Nom, email et informations véhicule sont gérés par l'administration. " +
+                "Contactez le support pour toute correction.",
+            fontSize = 11.sp,
+            color = CockpitSubText,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            VehicleTypeButton(
-                label = "MOTO",
-                selected = editVehicleType == VehicleType.MOTO,
-                onClick = { editVehicleType = VehicleType.MOTO },
-                modifier = Modifier.weight(1f),
-            )
-            VehicleTypeButton(
-                label = "VÉLO",
-                selected = editVehicleType == VehicleType.VELO,
-                onClick = { editVehicleType = VehicleType.VELO },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        OutlinedTextField(
-            value = editLicensePlate,
-            onValueChange = { editLicensePlate = it.uppercase() },
-            label = { Text("Plaque d'immatriculation", color = CockpitSubText) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            colors = cockpitTextFieldColors(),
         )
 
         Box(
@@ -254,7 +228,7 @@ fun ProfileTab(
                     if (isDirty && !uiState.isSaving) NeonGreen else CockpitSurfaceHigh,
                 )
                 .clickable(enabled = isDirty && !uiState.isSaving) {
-                    viewModel.saveProfile(editName, editPhone, editVehicleType, editLicensePlate)
+                    viewModel.savePhone(editPhone)
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -424,7 +398,14 @@ private fun StatsGridCell(modifier: Modifier = Modifier, label: String, value: S
 }
 
 @Composable
-private fun InfoListSection(phone: String, vehicleType: String, statusLabel: String) {
+private fun InfoListSection(
+    name: String,
+    email: String,
+    phone: String,
+    vehicleType: String,
+    licensePlate: String,
+    statusLabel: String,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -433,27 +414,35 @@ private fun InfoListSection(phone: String, vehicleType: String, statusLabel: Str
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         InfoRow(
+            icon = Icons.Default.Badge,
+            label = "Nom complet",
+            value = name,
+        )
+        InfoDivider()
+        InfoRow(
+            icon = Icons.Default.Email,
+            label = "Email",
+            value = email,
+        )
+        InfoDivider()
+        InfoRow(
             icon = Icons.Default.Call,
             label = "Téléphone",
             value = phone,
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(CockpitSurfaceHigh),
-        )
+        InfoDivider()
         InfoRow(
             icon = if (vehicleType == VehicleType.VELO) Icons.AutoMirrored.Filled.DirectionsBike else Icons.Default.TwoWheeler,
             label = "Véhicule",
             value = if (vehicleType == VehicleType.VELO) "Vélo" else "Moto",
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(CockpitSurfaceHigh),
+        InfoDivider()
+        InfoRow(
+            icon = Icons.Default.ConfirmationNumber,
+            label = "Plaque d'immatriculation",
+            value = licensePlate,
         )
+        InfoDivider()
         InfoRow(
             icon = Icons.Default.VerifiedUser,
             label = "Statut",
@@ -461,6 +450,16 @@ private fun InfoListSection(phone: String, vehicleType: String, statusLabel: Str
             valueColor = NeonGreen,
         )
     }
+}
+
+@Composable
+private fun InfoDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(CockpitSurfaceHigh),
+    )
 }
 
 @Composable
@@ -500,36 +499,6 @@ private fun SectionLabel(text: String) {
         letterSpacing = 2.sp,
         modifier = Modifier.fillMaxWidth(),
     )
-}
-
-@Composable
-private fun VehicleTypeButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (selected) NeonGreen else CockpitSurface)
-            .border(
-                1.dp,
-                if (selected) NeonGreen else CockpitSurfaceHigh,
-                RoundedCornerShape(4.dp),
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) CockpitBackground else CockpitSubText,
-            letterSpacing = 1.sp,
-        )
-    }
 }
 
 @Composable

@@ -6,13 +6,30 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!--
+      Pas de ACCESS_BACKGROUND_LOCATION : le suivi GPS passe par LocationForegroundService
+      (foregroundServiceType="location"), démarré uniquement depuis le premier plan quand le
+      livreur passe DISPONIBLE. Un FGS de type "location" continue de recevoir la position
+      avec la seule permission "pendant l'utilisation". tools:node="remove" garantit qu'aucune
+      dépendance ne la réintroduit via le manifest merger (rejet Play : prominent disclosure).
+    -->
+    <uses-permission
+        android:name="android.permission.ACCESS_BACKGROUND_LOCATION"
+        tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <!--
+      AD_ID : déclarée explicitement car firebase-analytics utilise l'identifiant
+      publicitaire. Déclaration Play Console correspondante : ID publicitaire = Oui
+      (raison : Analytics). Sans cette permission, l'identifiant est remplacé par
+      des zéros sur Android 13+.
+    -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
     <application
         android:name=".VeloxApp"
@@ -46,6 +63,14 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!--
+          Sans ce meta-data, une notification FCM reçue app tuée atterrit dans le
+          channel "Miscellaneous" créé par Firebase, avec le son système par défaut.
+        -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="@string/default_notification_channel_id" />
 
         <service
             android:name=".service.LocationForegroundService"
