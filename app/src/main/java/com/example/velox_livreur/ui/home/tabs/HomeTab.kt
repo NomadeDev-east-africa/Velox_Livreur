@@ -100,28 +100,42 @@ fun HomeTab(
         }
     }
 
-    val transition = rememberInfiniteTransition(label = "home_anim")
-
-    val slowPulse by transition.animateFloat(
-        initialValue = 0.8f,
-        targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(tween(2500), RepeatMode.Reverse),
-        label = "slowPulse",
-    )
-
-    val fastPulse by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.5f,
-        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
-        label = "fastPulse",
-    )
-
-    val radarPulse by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.4f,
-        animationSpec = infiniteRepeatable(tween(2000), RepeatMode.Reverse),
-        label = "radarPulse",
-    )
+    // Animations pulsées gardées derrière isOnline : sans cette garde, les 3
+    // rememberInfiniteTransition tournent en continu à 60 fps tant que l'écran
+    // d'accueil est affiché (RadarCanvas est visible en permanence), même
+    // livreur hors ligne — ça sature inutilement le rendu (flood gralloc4
+    // "@set_metadata: update dataspace" observé en logcat) pour une animation
+    // qui n'a de sens que quand le livreur est actif. isAvailable ne peut de
+    // toute façon jamais être true si isOnline est false (cf. HomeViewModel),
+    // donc aucune carte "active" ne peut être privée de son pulse ici.
+    val slowPulse: Float
+    val fastPulse: Float
+    val radarPulse: Float
+    if (isOnline) {
+        val transition = rememberInfiniteTransition(label = "home_anim")
+        slowPulse = transition.animateFloat(
+            initialValue = 0.8f,
+            targetValue = 0.3f,
+            animationSpec = infiniteRepeatable(tween(2500), RepeatMode.Reverse),
+            label = "slowPulse",
+        ).value
+        fastPulse = transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.5f,
+            animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
+            label = "fastPulse",
+        ).value
+        radarPulse = transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.4f,
+            animationSpec = infiniteRepeatable(tween(2000), RepeatMode.Reverse),
+            label = "radarPulse",
+        ).value
+    } else {
+        slowPulse = 0f
+        fastPulse = 1f
+        radarPulse = 1f
+    }
 
     Column(
         modifier = Modifier
