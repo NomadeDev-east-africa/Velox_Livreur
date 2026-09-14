@@ -600,14 +600,29 @@ private fun OrderSummaryCard(order: Order) {
                 )
             }
             order.items.forEach { item ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        "${item.quantity}x ${item.name}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(item.totalFormatted, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            "${item.quantity}x ${item.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(item.totalFormatted, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    if (item.sauces.isNotEmpty() || item.extras.isNotEmpty()) {
+                        Text(
+                            buildString {
+                                if (item.sauces.isNotEmpty()) append("Sauce: ${item.sauces.joinToString(", ")}")
+                                if (item.extras.isNotEmpty()) {
+                                    if (isNotEmpty()) append("  •  ")
+                                    append("Supplément: ${item.extras.joinToString(", ")}")
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
                 }
             }
             Row(
